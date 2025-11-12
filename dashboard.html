@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <title>Dashboard mit direkter Zoom-Anzeige</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link href="https://cdn.jsdelivr.net/npm/gridstack@9.2.2/dist/gridstack.min.css" rel="stylesheet" />
+  <style>
+    body {
+      margin: 0;
+      background: #111;
+      font-family: sans-serif;
+      color: white;
+    }
+
+    #setup {
+      padding: 1rem;
+      background: #1a1a1a;
+    }
+
+    input,
+    button,
+    textarea {
+      margin-top: 0.5rem;
+      padding: 0.5rem;
+      width: 100%;
+      background: #333;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      box-sizing: border-box;
+    }
+
+    .grid-stack {
+      height: calc(100vh - 60px);
+    }
+
+    .grid-stack-item-content {
+      background: #1e1e1e;
+      border-radius: 8px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .iframe-wrapper {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      transform-origin: top left;
+    }
+
+    iframe {
+      border: none;
+      width: 100%;
+      height: 100%;
+    }
+
+    .close-btn {
+      position: absolute;
+      top: 6px;
+      right: 8px;
+      color: white;
+      cursor: pointer;
+      font-size: 18px;
+      z-index: 20;
+    }
+
+    /* Zoom Buttons direkt sichtbar wenn aktiviert */
+    .zoom-controls {
+      position: absolute;
+      top: 6px;
+      left: 8px;
+      display: flex;
+      gap: 5px;
+      z-index: 20;
+      user-select: none;
+    }
+
+    .zoom-btn {
+      background: #444;
+      border: none;
+      color: white;
+      border-radius: 4px;
+      width: 24px;
+      height: 24px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    /* Dropdown-Menü für das Tool (Pfeil nach unten) */
+    #tool-toggle {
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      background: #444;
+      border: none;
+      color: white;
+      font-size: 18px;
+      border-radius: 4px;
+      width: 30px;
+      height: 30px;
+      cursor: pointer;
+      user-select: none;
+      z-index: 1000;
+    }
+
+    #tool-menu {
+      position: fixed;
+      top: 45px;
+      right: 10px;
+      background: #222;
+      border-radius: 6px;
+      padding: 10px;
+      width: 220px;
+      box-shadow: 0 0 8px #0008;
+      display: none;
+      z-index: 1000;
+      font-size: 14px;
+    }
+
+    #tool-menu label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+      margin-bottom: 8px;
+    }
+
+    #add-website-panel {
+      display: flex;
+      gap: 5px;
+      margin-top: 10px;
+      align-items: center;
+    }
+
+    #add-website-panel input {
+      flex-grow: 1;
+      font-size: 14px;
+    }
+
+    #add-btn {
+      background: #2ecc40; /* Grünes Plus */
+      border: none;
+      color: white;
+      font-size: 20px;
+      line-height: 20px;
+      padding: 4px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+      user-select: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 30px;
+      width: 30px;
+    }
+  </style>
+</head>
+<body>
+  <div id="setup">
+    <h2>Dashboard Setup</h2>
+    <label><input type="radio" name="mode" value="default" checked /> Standard-Setup verwenden</label><br />
+    <input type="text" id="eventInput" placeholder="Eventname eingeben (z.B. 123456)" />
+    <label><input type="checkbox" id="includeRadar" checked /> Radar anzeigen</label>
+    <hr />
+    <label><input type="radio" name="mode" value="custom" /> Eigenes Setup</label><br />
+    <textarea id="customUrls" placeholder="Links mit ; trennen (z.B. https://example.com;https://xyz.de)"></textarea>
+    <label><input type="checkbox" id="includeRadarCustom" checked /> Radar anzeigen</label>
+    <button onclick="startDashboard()">Start</button>
+  </div>
+
+  <button id="tool-toggle" title="Menü ▼" onclick="toggleToolMenu()">▼</button>
+
+  <div id="tool-menu">
+  <div id="add-website-panel" style="display:flex; gap:5px; align-items:center;">
+    <input id="urlInput" type="text" placeholder="Neue URL eingeben..." />
+    <button id="add-btn" onclick="addWebsiteFromInput()">+</button>
+  </div>
+  <hr />
+  <label for="zoom-toggle-checkbox" style="display:flex; align-items:center; gap:5px; cursor: pointer;">
+  <input type="checkbox" id="zoom-toggle-checkbox" onchange="toggleZoomFunction(this.checked)" />
+  <span>Zoom</span>
+</label>
+</div>
+
+  <div class="grid-stack"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/gridstack@9.2.2/dist/gridstack-all.js"></script>
+  <script>
+    let grid;
+    let zoomEnabled = false;
+
+    function startDashboard() {
+      document.getElementById("setup").style.display = "none";
+      document.getElementById("tool-toggle").style.display = "block";
+
+      grid = GridStack.init({ float: true, cellHeight: 180 });
+
+      const mode = document.querySelector('input[name="mode"]:checked').value;
+      const radarUrl =
+  "https://www.wetteronline.de/regenradar?mode=interactive&wrp=periodCurrentHighRes&wrx=50.99,-9.71&wrm=10.5&wrf=true&wro=true";
+
+      if (mode === "default") {
+        const event = document.getElementById("eventInput").value.trim();
+        const showRadar = document.getElementById("includeRadar").checked;
+
+        if (!event) {
+          alert("Bitte Eventname eingeben!");
+          return;
+        }
+
+        const urls = [
+          `https://livetiming.getraceresults.com/${event}#screen-results`,
+          `https://livetiming.getraceresults.com/${event}#screen-tracker`,
+        ];
+
+        if (showRadar) {
+          urls.push(radarUrl);
+        }
+
+        urls.forEach((url, i) => addWebsite(url, i * 2));
+      } else {
+        const rawInput = document.getElementById("customUrls").value;
+        const urls = rawInput
+          .split(";")
+          .map((u) => u.trim())
+          .filter(Boolean);
+
+        const showRadar = document.getElementById("includeRadarCustom").checked;
+
+        if (urls.length === 0 && !showRadar) {
+          alert("Bitte mindestens eine gültige URL eingeben oder Radar aktivieren.");
+          return;
+        }
+
+        urls.forEach((url, i) => addWebsite(url, i * 2));
+
+        if (showRadar) {
+          addWebsite(radarUrl, urls.length * 2);
+        }
+      }
+    }
+
+    function toggleToolMenu() {
+      const menu = document.getElementById("tool-menu");
+      menu.style.display = menu.style.display === "block" ? "none" : "block";
+    }
+
+    function addWebsiteFromInput() {
+      const urlInput = document.getElementById("urlInput");
+      const url = urlInput.value.trim();
+      if (!url) return alert("Bitte eine gültige URL eingeben.");
+      addWebsite(url);
+      urlInput.value = "";
+    }
+
+  function addWebsite(url, posX = 0) {
+  if (!url) return;
+
+  const id = "iframe-" + Math.random().toString(36).substring(2, 9);
+  const isRadar = url.includes("wetteronline.de/regenradar");
+
+  const scale = isRadar ? 0.5 : 1;
+  const widthPercent = 100 / scale;
+  const heightPercent = 100 / scale;
+
+  const container = document.createElement("div");
+  container.classList.add("grid-stack-item");
+  container.setAttribute("gs-w", "4");
+  container.setAttribute("gs-h", "3");
+  container.setAttribute("gs-x", posX);
+  container.setAttribute("gs-y", "0");
+
+  const html = `
+    <div class="grid-stack-item-content">
+      <span class="close-btn" onclick="removeWidget(this)">×</span>
+      <div class="iframe-wrapper" id="${id}" style="transform: scale(${scale}); width: ${widthPercent}%; height: ${heightPercent}%;">
+        <iframe src="${url}" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
+      </div>
+      <div class="zoom-controls" style="display:${zoomEnabled ? 'flex' : 'none'};">
+        <button class="zoom-btn" onclick="changeZoom('${id}', -0.1)">−</button>
+        <button class="zoom-btn" onclick="changeZoom('${id}', 0.1)">+</button>
+      </div>
+    </div>
+  `;
+
+  container.innerHTML = html;
+  document.querySelector(".grid-stack").appendChild(container);
+  grid.makeWidget(container);
+}
+
+    function removeWidget(btn) {
+      const item = btn.closest(".grid-stack-item");
+      grid.removeWidget(item);
+    }
+
+    function changeZoom(id, delta) {
+      const wrapper = document.getElementById(id);
+      if (!wrapper) return;
+
+      const current =
+        parseFloat(wrapper.style.transform.replace("scale(", "").replace(")", "")) || 1;
+      let newZoom = Math.round((current + delta) * 10) / 10;
+      newZoom = Math.max(0.5, Math.min(1.5, newZoom)); // Limit 50% - 150%
+
+      wrapper.style.transform = `scale(${newZoom})`;
+      wrapper.style.width = `${100 / newZoom}%`;
+      wrapper.style.height = `${100 / newZoom}%`;
+    }
+
+    function toggleZoomFunction(enabled) {
+      zoomEnabled = enabled;
+      updateZoomButtonsVisibility();
+    }
+
+    function updateZoomButtonsVisibility() {
+      document.querySelectorAll(".zoom-controls").forEach((panel) => {
+        panel.style.display = zoomEnabled ? "flex" : "none";
+      });
+    }
+  </script>
+</body>
+</html>
